@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-br">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Rede social — Post</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+  </head>
+  <body class="bg-slate-100 min-h-screen">
+    <div class="hidden text-rose-600 text-slate-500 bg-slate-800 bg-slate-300 opacity-60"></div>
+
+    <header class="bg-slate-900 text-white px-6 py-4 flex items-center justify-between">
+      <h1 class="text-lg font-semibold">Post de <%= post.author.name %></h1>
+      <a href="/" class="text-slate-300 text-sm hover:text-white">&larr; Voltar para o feed</a>
+    </header>
+
+    <main
+      class="max-w-2xl mx-auto mt-8 px-4"
+      data-feed-root
+      data-current-user-id="<%= currentUser.id %>"
+    >
+      <%- include('partials/postCard', { post, currentUser }) %>
+    </main>
+    <script src="/public/feed.js"></script>
+  </body>
+</html>
