@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Aula 07 - serviço de notificações multicanal (fake, SMS, e-mail) escrito propositalmente em um único arquivo, como ponto de partida para refatoração para Ports and Adapters.",
+  "description": "Aula 07 - serviço de notificações multicanal em Ports and Adapters, com o mesmo contrato HTTP do arquivo único original.",
   "scripts": {
     "postinstall": "prisma generate",
     "dev": "tsx src/index.ts",
@@ -11,14 +11,17 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "prisma:migrate": "prisma migrate dev",
-    "prisma:studio": "prisma studio"
+    "prisma:studio": "prisma studio",
+    "test": "tsx --test test/api.test.ts test/core.test.ts",
+    "cli": "tsx src/cli.ts"
   },
   "dependencies": {
     "@prisma/adapter-better-sqlite3": "^7.9.1",
     "@prisma/client": "^7.9.1",
     "better-sqlite3": "^13.0.3",
     "dotenv": "^17.4.2",
-    "express": "^5.1.0"
+    "express": "^5.1.0",
+    "nodemailer": "^8.0.11"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",

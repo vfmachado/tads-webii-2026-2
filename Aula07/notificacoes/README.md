@@ -6,9 +6,10 @@ Uma API que envia notificações para contatos por três canais:
 | ------- | ----------------------------------------------------------------------------- |
 | `fake`  | A mensagem vai para uma caixa de entrada em memória (`GET /fake-inbox/:id`).  |
 | `sms`   | Imprime no console e falha aleatoriamente (`SMS_FAILURE_RATE` no `.env`).      |
-| `email` | Imprime no console um "e-mail" com remetente, destinatário e assunto.         |
+| `email` | Imprime no console um "e-mail", ou envia de verdade se `EMAIL_TRANSPORT=ethereal`. |
+| `whatsapp` | Canal simulado no console. Exige telefone.                                |
 
-**O código inteiro está em um único arquivo: [`src/index.ts`](src/index.ts).** Configuração, banco de dados, regras de negócio, integração com provedores e rotas HTTP estão todos misturados, de propósito. O sistema funciona — e o trabalho desta aula é transformá-lo em uma arquitetura **Ports and Adapters (hexagonal)** sem mudar o comportamento da API.
+O ponto de partida era um único arquivo. A versão atual separa o serviço em **Ports and Adapters** sem mudar o contrato da API. [`src/index.ts`](src/index.ts) só sobe o HTTP. [`src/compose.ts`](src/compose.ts) é o único lugar que lê `process.env` e liga os adaptadores.
 
 O material de conceito é o da aula anterior: [`Aula06/arquitetura-hexagonal.md`](../../Aula06/arquitetura-hexagonal.md). O projeto [`Aula06/project-management`](../../Aula06/project-management/) serve de referência de como um projeto hexagonal fica organizado.
 
@@ -26,6 +27,13 @@ npm run dev               # http://localhost:3007
 
 As requisições de exemplo estão em [`test.http`](test.http) (extensão REST Client do VS Code).
 
+```bash
+npm test
+npm run cli -- --contactId 1 --channel fake --message "via cli"
+```
+
+`REPOSITORY=memory` sobe sem SQLite. `EMAIL_TRANSPORT=ethereal` troca o e-mail de console pelo Nodemailer (precisa de rede ao subir). O padrão continua `prisma` e `console`. O canal `whatsapp` é simulado no console.
+
 ## A API
 
 | Método | Rota                          | Descrição                                                     |
@@ -38,6 +46,38 @@ As requisições de exemplo estão em [`test.http`](test.http) (extensão REST C
 | GET    | `/notifications/:id`          | Detalhe de uma notificação                                    |
 | POST   | `/notifications/:id/retry`    | Reenvia uma notificação que falhou                            |
 | GET    | `/fake-inbox/:contactId`      | Mensagens recebidas pelo canal `fake`                         |
+
+---
+
+## Arquitetura
+
+Domínio (`src/domain.ts`) e casos de uso (`src/useCases.ts`) não importam Express, Prisma nem os provedores. O HTTP e o CLI só chamam os casos de uso.
+
+```mermaid
+flowchart LR
+  http[HttpAdapter]
+  cli[CliAdapter]
+  useCases[UseCases]
+  domain[Domain]
+  catalog[ChannelCatalog]
+  transport[MessageTransport]
+  repos[Repositories]
+  clock[Clock]
+  http --> useCases
+  cli --> useCases
+  useCases --> domain
+  useCases --> catalog
+  useCases --> transport
+  useCases --> repos
+  useCases --> clock
+  catalog -.-> policies[ChannelPolicies]
+  transport -.-> senders[ChannelSenders]
+  repos -.-> stores[Prisma_e_InMemory]
+```
+
+Há duas portas de saída para o que sai do hexágono, não uma interface por canal. `ChannelCatalog` diz se o canal existe e qual regra vale no modo `send` ou `retry`: SMS pede telefone e, só no envio, no máximo 160 caracteres; e-mail pede endereço e, só no envio, assunto; WhatsApp pede telefone. `MessageTransport` só entrega e devolve o `providerId`. Os dois são resolvidos por nome no composition root. Uma porta por canal obrigaria o caso de uso a citar cada canal, e um canal novo mexeria nele. Juntar a regra e o provedor na mesma classe duplicaria a validação do e-mail quando o console é trocado pelo Ethereal.
+
+O envio e o retry do arquivo original não eram a mesma regra. O envio grava a recusa do canal como `FAILED` com zero tentativas e responde 201; o retry devolve 422 e não grava. Falha do provedor no envio continua 201; no retry é 502 com o corpo da notificação. O limite de 5 por minuto, os 160 caracteres do SMS e a exigência de assunto só existem no envio. O `optOut` sai como array nas rotas de contato e como string no contato embutido de `GET /notifications/:id`. Cada regra ficou num único lugar, e essa diferença de efeito ficou explícita nos dois casos de uso.
 
 ---
 
@@ -114,11 +154,11 @@ Cada item abaixo deve ser feito **sem alterar o domínio nem os casos de uso**. 
 
 ## Checklist de entrega
 
-- [ ] Todas as rotas respondem com os mesmos status e formatos da versão original.
-- [ ] Domínio e casos de uso não importam `express`, `@prisma/client` nem nada de `node_modules` de infraestrutura.
-- [ ] Nenhuma regra de negócio está duplicada.
-- [ ] Existe um único lugar que instancia e conecta as dependências.
-- [ ] Os casos de uso são testáveis sem banco, sem HTTP e sem aleatoriedade.
-- [ ] Um canal novo foi adicionado sem tocar no domínio nem nos casos de uso.
-- [ ] Um diagrama (pode ser manual/Mermaid) que mostra o hexágono, as portas e os adaptadores do projeto final.
-- [ ] Um parágrafo no README justifica as principais decisões de granularidade das portas.
+- [x] Todas as rotas respondem com os mesmos status e formatos da versão original.
+- [x] Domínio e casos de uso não importam `express`, `@prisma/client` nem nada de `node_modules` de infraestrutura.
+- [x] Nenhuma regra de negócio está duplicada.
+- [x] Existe um único lugar que instancia e conecta as dependências.
+- [x] Os casos de uso são testáveis sem banco, sem HTTP e sem aleatoriedade.
+- [x] Um canal novo foi adicionado sem tocar no domínio nem nos casos de uso.
+- [x] Um diagrama (pode ser manual/Mermaid) que mostra o hexágono, as portas e os adaptadores do projeto final.
+- [x] Um parágrafo no README justifica as principais decisões de granularidade das portas.
