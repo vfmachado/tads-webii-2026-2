@@ -20,17 +20,26 @@ export class User {
     readonly email: string,
     private verificationCode: string | null,
     private _verified: boolean,
+    private readonly _passwordHash: string,
   ) {}
 
   // metodo statico que instancia um user validado
-  static create(name: string, email: string, verificationCode: string): User {
+  static create(name: string, email: string, verificationCode: string, passwordHash: string): User {
     if (name.trim().length < 2) {
       throw new InvalidUserDataError('O nome deve ter pelo menos 2 caracteres');
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       throw new InvalidUserDataError('E-mail inválido');
     }
-    return new User(name.trim(), email.toLowerCase(), verificationCode, false);
+    if (!passwordHash) {
+      throw new InvalidUserDataError('Senha inválida');
+    }
+    return new User(name.trim(), email.toLowerCase(), verificationCode, false, passwordHash);
+  }
+
+  /** Hash bcrypt. Quem compara a senha em texto é a porta `PasswordHasher`, não a entidade. */
+  get passwordHash(): string {
+    return this._passwordHash;
   }
 
   get verified(): boolean {

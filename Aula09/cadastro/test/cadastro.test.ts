@@ -3,20 +3,32 @@ import assert from 'node:assert/strict';
 import { RegisterUser } from '../src/application/commands/RegisterUser.js';
 import { VerifyUser } from '../src/application/commands/VerifyUser.js';
 import type { EmailSender } from '../src/application/ports/EmailSender.js';
+import type { PasswordHasher } from '../src/application/ports/PasswordHasher.js';
 import { ListUsers } from '../src/application/queries/ListUsers.js';
 import { InMemoryDatabase } from '../src/adapters/memory/InMemoryDatabase.js';
 import { InMemoryUserRepository } from '../src/adapters/memory/InMemoryUserRepository.js';
 import { InMemoryUserQueries } from '../src/adapters/memory/InMemoryUserQueries.js';
-import { EmailAlreadyRegisteredError, InvalidVerificationCodeError } from '../src/domain/errors.js';
+import { EmailAlreadyRegisteredError, InvalidUserDataError, InvalidVerificationCodeError } from '../src/domain/errors.js';
 
-// Dublês das portas: sem SMTP, sem aleatoriedade, sem HTTP.
+// Dublês das portas: sem SMTP, sem aleatoriedade, sem bcrypt, sem HTTP.
 const fixedCode = { generate: () => '123456' };
+const PASSWORD = 'senha1234';
+
+const fakeHasher: PasswordHasher = {
+  async hash(plain: string) {
+    return `hash:${plain}`;
+  },
+  async verify(plain: string, passwordHash: string) {
+    return passwordHash === `hash:${plain}`;
+  },
+};
 
 class SpyEmailSender implements EmailSender {
   sent: { email: string; code: string }[] = [];
   async sendVerificationCode(to: { email: string }, code: string): Promise<void> {
     this.sent.push({ email: to.email, code });
   }
+  async sendLoginCode(): Promise<void> {}
 }
 
 function setup() {
@@ -25,7 +37,7 @@ function setup() {
   const email = new SpyEmailSender();
   return {
     email,
-    register: new RegisterUser(users, email, fixedCode),
+    register: new RegisterUser(users, email, fixedCode, fakeHasher),
     verify: new VerifyUser(users),
     list: new ListUsers(new InMemoryUserQueries(db)),
   };
@@ -33,22 +45,34 @@ function setup() {
 
 test('cadastro envia o código por e-mail e o usuário começa não verificado', async () => {
   const { register, email } = setup();
-  const user = await register.execute({ name: 'Ana', email: 'ana@ifrs.edu.br' });
+  const user = await register.execute({ name: 'Ana', email: 'ana@ifrs.edu.br', password: PASSWORD });
 
   assert.equal(user.verified, false);
+  assert.equal('password' in user, false);
   assert.deepEqual(email.sent, [{ email: 'ana@ifrs.edu.br', code: '123456' }]);
+});
+
+test('senha com menos de 8 caracteres é regra do caso de uso', async () => {
+  const { register } = setup();
+  await assert.rejects(
+    register.execute({ name: 'Ana', email: 'ana@ifrs.edu.br', password: 'curta' }),
+    InvalidUserDataError,
+  );
 });
 
 test('não permite cadastrar o mesmo e-mail duas vezes', async () => {
   const { register } = setup();
-  await register.execute({ name: 'Ana', email: 'ana@ifrs.edu.br' });
+  await register.execute({ name: 'Ana', email: 'ana@ifrs.edu.br', password: PASSWORD });
 
-  await assert.rejects(register.execute({ name: 'Ana 2', email: 'ANA@ifrs.edu.br' }), EmailAlreadyRegisteredError);
+  await assert.rejects(
+    register.execute({ name: 'Ana 2', email: 'ANA@ifrs.edu.br', password: PASSWORD }),
+    EmailAlreadyRegisteredError,
+  );
 });
 
 test('verifica com o código correto e rejeita o incorreto', async () => {
   const { register, verify } = setup();
-  await register.execute({ name: 'Ana', email: 'ana@ifrs.edu.br' });
+  await register.execute({ name: 'Ana', email: 'ana@ifrs.edu.br', password: PASSWORD });
 
   await assert.rejects(verify.execute({ email: 'ana@ifrs.edu.br', code: '000000' }), InvalidVerificationCodeError);
   const result = await verify.execute({ email: 'ana@ifrs.edu.br', code: '123456' });
@@ -59,8 +83,8 @@ test('verifica com o código correto e rejeita o incorreto', async () => {
 
 test('query lista em ordem alfabética, com filtro por verificação', async () => {
   const { register, verify, list } = setup();
-  await register.execute({ name: 'Bruno', email: 'bruno@ifrs.edu.br' });
-  await register.execute({ name: 'Ana', email: 'ana@ifrs.edu.br' });
+  await register.execute({ name: 'Bruno', email: 'bruno@ifrs.edu.br', password: PASSWORD });
+  await register.execute({ name: 'Ana', email: 'ana@ifrs.edu.br', password: PASSWORD });
   await verify.execute({ email: 'bruno@ifrs.edu.br', code: '123456' });
 
   const all = await list.execute({ page: 1, pageSize: 10 });
@@ -74,7 +98,7 @@ test('query lista em ordem alfabética, com filtro por verificação', async () 
 test('query pagina o resultado e informa o total', async () => {
   const { register, list } = setup();
   for (const name of ['Ana', 'Bia', 'Caio', 'Duda', 'Edu']) {
-    await register.execute({ name, email: `${name.toLowerCase()}@ifrs.edu.br` });
+    await register.execute({ name, email: `${name.toLowerCase()}@ifrs.edu.br`, password: PASSWORD });
   }
 
   const page2 = await list.execute({ page: 2, pageSize: 2 });

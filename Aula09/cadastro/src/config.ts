@@ -13,6 +13,10 @@ import type { SmtpConfig } from './adapters/email/NodemailerEmailSender.js';
 const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3009),
   EMAIL_STRATEGY: z.enum(['console', 'nodemailer']).default('console'),
+  REDIS_URL: z.url().default('redis://localhost:6379'),
+  TWO_FACTOR_TTL_SECONDS: z.coerce.number().int().positive().default(60),
+  SESSION_TTL_SECONDS: z.coerce.number().int().positive().default(1800),
+  MAX_CODE_ATTEMPTS: z.coerce.number().int().positive().default(5),
 });
 
 // Só é exigido quando EMAIL_STRATEGY=nodemailer.
@@ -36,15 +40,26 @@ const smtpSchema = z
 
 export type AppConfig = {
   port: number;
+  redisUrl: string;
+  twoFactorTtlSeconds: number;
+  sessionTtlSeconds: number;
+  maxCodeAttempts: number;
   email: { strategy: 'console' } | { strategy: 'nodemailer'; smtp: SmtpConfig };
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
   const base = parseOrExit(envSchema, env);
+  const shared = {
+    port: base.PORT,
+    redisUrl: base.REDIS_URL,
+    twoFactorTtlSeconds: base.TWO_FACTOR_TTL_SECONDS,
+    sessionTtlSeconds: base.SESSION_TTL_SECONDS,
+    maxCodeAttempts: base.MAX_CODE_ATTEMPTS,
+  };
   if (base.EMAIL_STRATEGY === 'nodemailer') {
-    return { port: base.PORT, email: { strategy: 'nodemailer', smtp: parseOrExit(smtpSchema, env) } };
+    return { ...shared, email: { strategy: 'nodemailer', smtp: parseOrExit(smtpSchema, env) } };
   }
-  return { port: base.PORT, email: { strategy: 'console' } };
+  return { ...shared, email: { strategy: 'console' } };
 }
 
 function parseOrExit<T extends z.ZodType>(schema: T, env: NodeJS.ProcessEnv): z.output<T> {

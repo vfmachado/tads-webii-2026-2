@@ -1,3 +1,4 @@
+import type { LoginAttemptRecord } from '../../application/ports/LoginAttemptRepository.js';
 import type { User } from '../../domain/User.js';
 
 /**
@@ -11,4 +12,6 @@ import type { User } from '../../domain/User.js';
  */
 export class InMemoryDatabase {
   readonly users = new Map<string, User>();
+  /** Histórico de login. Desafio e sessão não ficam aqui: em produção vão para o Redis. */
+  readonly loginAttempts: LoginAttemptRecord[] = [];
 }

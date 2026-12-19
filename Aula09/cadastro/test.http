@@ -4,7 +4,7 @@
 POST {{base}}/users
 Content-Type: application/json
 
-{ "name": "Fernando", "email": "vinicius.machado@riogrande.ifrs.edu.br" }
+{ "name": "Fernando", "email": "vinicius.machado@riogrande.ifrs.edu.br", "password": "senha1234" }
 
 ### 2. Listar usuários (verified: false)
 GET {{base}}/users
@@ -19,13 +19,13 @@ Content-Type: application/json
 POST {{base}}/users
 Content-Type: application/json
 
-{ "name": "Ana", "email": "ana@ifrs.edu.br" }
+{ "name": "Ana", "email": "ana@ifrs.edu.br", "password": "senha1234" }
 
 ### Erro: e-mail inválido (400)
 POST {{base}}/users
 Content-Type: application/json
 
-{ "name": "Bruno", "email": "bruno-sem-arroba" }
+{ "name": "Bruno", "email": "bruno-sem-arroba", "password": "senha1234" }
 
 ### Erro: usuário inexistente (404)
 POST {{base}}/users/verify
@@ -57,13 +57,13 @@ Content-Type: application/json
 POST {{base}}/users
 Content-Type: application/json
 
-{ "name": "A", "email": "a@ifrs.edu.br" }
+{ "name": "A", "email": "a@ifrs.edu.br", "password": "senha1234" }
 
 ### Campo extra é descartado pelo Zod: o usuário continua verified: false
 POST {{base}}/users
 Content-Type: application/json
 
-{ "name": "Carla", "email": "carla@ifrs.edu.br", "verified": true }
+{ "name": "Carla", "email": "carla@ifrs.edu.br", "password": "senha1234", "verified": true }
 
 ### --- Aula 09: CQRS — queries com filtro e paginação (query string validada pelo Zod) ---
 
@@ -78,3 +78,39 @@ GET {{base}}/users?verified=false&pageSize=1&page=2
 
 ### Zod: query inválida -> 400 com os três campos
 GET {{base}}/users?verified=talvez&page=0&pageSize=999
+
+### --- Trabalho IV: login em duas etapas (a conta precisa estar verificada) ---
+
+### 1. E-mail e senha. O código aparece no console. A resposta traz challengeId, não o código.
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{ "email": "vinicius.machado@riogrande.ifrs.edu.br", "password": "senha1234" }
+
+### 2. Confirmar o código (troque challengeId e code). Resposta: token.
+POST {{base}}/auth/2fa/verify
+Content-Type: application/json
+
+{ "challengeId": "cole-o-challenge-id", "code": "123456" }
+
+### 3. Sessão. Cole o token no header.
+GET {{base}}/me
+Authorization: Bearer cole-o-token
+
+### E-mail inexistente e senha errada: o mesmo 401
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{ "email": "ninguem@ifrs.edu.br", "password": "senha1234" }
+
+### Zod: código com letras -> 400, sem chegar no caso de uso
+POST {{base}}/auth/2fa/verify
+Content-Type: application/json
+
+{ "challengeId": "abc", "code": "12ab34" }
+
+### Histórico (senha e código não aparecem)
+GET {{base}}/auth/attempts?email=vinicius.machado@riogrande.ifrs.edu.br&page=1&pageSize=10
+
+### Zod: pageSize fora do limite -> 400
+GET {{base}}/auth/attempts?pageSize=1000

@@ -1,7 +1,8 @@
 import { User } from '../../domain/User.js';
-import { EmailAlreadyRegisteredError } from '../../domain/errors.js';
+import { EmailAlreadyRegisteredError, InvalidUserDataError } from '../../domain/errors.js';
 import type { CodeGenerator } from '../ports/CodeGenerator.js';
 import type { EmailSender } from '../ports/EmailSender.js';
+import type { PasswordHasher } from '../ports/PasswordHasher.js';
 import type { UserRepository } from '../ports/UserRepository.js';
 
 /**
@@ -12,6 +13,7 @@ import type { UserRepository } from '../ports/UserRepository.js';
 export interface RegisterUserInput {
   name: string;
   email: string;
+  password: string;
 }
 
 /**
@@ -25,13 +27,19 @@ export class RegisterUser {
     private readonly users: UserRepository,
     private readonly emailSender: EmailSender,
     private readonly codeGenerator: CodeGenerator,
+    private readonly hasher: PasswordHasher,
   ) {}
 
   async execute(input: RegisterUserInput): Promise<{ name: string; email: string; verified: boolean }> {
+    if (input.password.length < 8) {
+      throw new InvalidUserDataError('A senha deve ter pelo menos 8 caracteres');
+    }
+
     const code = this.codeGenerator.generate();
-    
-    // dominio - regra de negocio
-    const user = User.create(input.name, input.email, code);
+    const passwordHash = await this.hasher.hash(input.password);
+
+    // dominio - regra de negocio. A senha em texto não entra na entidade.
+    const user = User.create(input.name, input.email, code, passwordHash);
 
     // operacao do use case
     if (await this.users.findByEmail(user.email)) {

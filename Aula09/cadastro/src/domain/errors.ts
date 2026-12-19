@@ -28,3 +28,26 @@ export class UserAlreadyVerifiedError extends Error {
     super('Usuário já verificado');
   }
 }
+
+/** Mesma mensagem para e-mail inexistente, senha errada e conta não verificada. */
+export class InvalidCredentialsError extends Error {
+  constructor() {
+    super('E-mail ou senha inválidos');
+  }
+}
+
+/**
+ * Desafio inexistente, expirado, já usado ou código errado.
+ * O cliente não precisa saber qual dos casos aconteceu.
+ */
+export class InvalidLoginCodeError extends Error {
+  constructor() {
+    super('Código inválido ou expirado');
+  }
+}
+
+export class TooManyLoginAttemptsError extends Error {
+  constructor() {
+    super('Muitas tentativas. Solicite um novo código');
+  }
+}

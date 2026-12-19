@@ -1,0 +1,22 @@
+# Sobe o Redis usado pelo login em duas etapas:
+#
+#   docker compose up -d                        # localhost:6379
+#   docker compose exec redis redis-cli monitor # cada comando que a API manda
+#   docker compose exec redis redis-cli         # KEYS *, GET 2fa:..., TTL 2fa:...
+#   docker compose down
+#
+# A API roda fora do Docker (`npm run dev`).
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    container_name: aula09-redis
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    # Sem persistência em disco: o desafio e a sessão são efêmeros de propósito.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 10

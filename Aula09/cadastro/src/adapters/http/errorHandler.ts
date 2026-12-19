@@ -2,8 +2,11 @@ import type { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
 import {
   EmailAlreadyRegisteredError,
+  InvalidCredentialsError,
+  InvalidLoginCodeError,
   InvalidUserDataError,
   InvalidVerificationCodeError,
+  TooManyLoginAttemptsError,
   UserAlreadyVerifiedError,
   UserNotFoundError,
 } from '../../domain/errors.js';
@@ -23,6 +26,9 @@ import {
 const STATUS_BY_ERROR = new Map<Function, number>([
   [InvalidUserDataError, 400],
   [InvalidVerificationCodeError, 400],
+  [InvalidCredentialsError, 401],
+  [InvalidLoginCodeError, 401],
+  [TooManyLoginAttemptsError, 429],
   [UserNotFoundError, 404],
   [EmailAlreadyRegisteredError, 409],
   [UserAlreadyVerifiedError, 409],

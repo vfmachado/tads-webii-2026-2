@@ -16,8 +16,9 @@ Material da aula: [`../aula09.md`](../aula09.md) (Zod) e [`../cqrs.md`](../cqrs.
 cd Aula09/cadastro
 cp .env.example .env
 npm install
-npm run dev      # http://localhost:3009
-npm test         # commands, queries e schemas do Zod, sem HTTP e sem SMTP
+docker compose up -d   # Redis em localhost:6379 (o login em duas etapas precisa dele)
+npm run dev            # http://localhost:3009
+npm test               # commands, queries e schemas, sem Redis, sem SMTP e sem esperar 60s
 ```
 
 As requisições de exemplo estão em [`test.http`](test.http) (extensão REST Client do VS Code). No final do arquivo há uma seção **Aula 09** com os erros de formato barrados pelo Zod e as consultas com filtro e paginação.
@@ -26,9 +27,13 @@ As requisições de exemplo estão em [`test.http`](test.http) (extensão REST C
 
 | Método | Rota            | Corpo / query     | Respostas                                                          |
 | ------ | --------------- | ----------------- | ------------------------------------------------------------------ |
-| POST   | `/users`        | `{ name, email }` | 201 · 400 requisição inválida (Zod) ou dados inválidos (domínio) · 409 e-mail já usado |
+| POST   | `/users`        | `{ name, email, password }` | 201 · 400 requisição inválida (Zod) ou dados inválidos (domínio) · 409 e-mail já usado |
 | POST   | `/users/verify` | `{ email, code }` | 200 · 400 requisição inválida (Zod) ou código errado · 404 · 409 já verificado |
 | GET    | `/users`        | `?verified=true\|false&page=1&pageSize=10` (todos opcionais; `pageSize` ≤ 50) | 200 `{ items, total, page, pageSize }` · 400 query inválida (Zod) |
+| POST   | `/auth/login`   | `{ email, password }` | 200 `{ challengeId, expiresIn }` · 400 · 401 e-mail ou senha inválidos |
+| POST   | `/auth/2fa/verify` | `{ challengeId, code }` | 200 `{ token, expiresIn }` · 400 · 401 código inválido ou expirado · 429 muitas tentativas |
+| GET    | `/me`           | `Authorization: Bearer <token>` | 200 `{ name, email }` · 401 |
+| GET    | `/auth/attempts` | `?email=&status=&page=&pageSize=` | 200 página de tentativas · 400 query inválida (Zod) |
 
 > Na Aula 08, `GET /users` devolvia um array. Agora devolve uma página: `{ "items": [...], "total": 3, "page": 1, "pageSize": 10 }`.
 
@@ -87,8 +92,10 @@ src/
 │   │                                repositório (escrita) e pelas queries (leitura)
 │   ├── email/  code/              secundários (iguais à Aula 08)
 ├── config.ts                    ← Zod: valida o .env (composition root)
-└── index.ts                     ← COMPOSITION ROOT
+└── index.ts                     ← COMPOSITION ROOT (também liga Redis, bcrypt e as rotas de login)
 ```
+
+No Trabalho IV entram, ao redor desse mapa, as portas de hash, relógio, desafio e sessão, os commands `RequestLogin` e `VerifyLoginCode`, e as queries `GetCurrentUser` e `ListLoginAttempts`.
 
 ```mermaid
 flowchart LR
@@ -156,12 +163,61 @@ O diagrama da separação entre escrita e leitura está em [`../cqrs.md`](../cqr
 
 ## Demonstração sugerida
 
-1. Rode `npm run dev` e dispare, no `test.http`, o `POST /users` com `{}`: a resposta lista **os dois** campos de uma vez (o `requireStrings` da Aula 08 parava no primeiro).
-2. Mande `{ "name": "A", "email": "a@ifrs.edu.br" }`: o Zod deixa passar, quem barra é o **domínio**. Compare as duas respostas de 400.
+1. Rode `npm run dev` e dispare, no `test.http`, o `POST /users` com `{}`: a resposta lista os campos inválidos de uma vez (o `requireStrings` da Aula 08 parava no primeiro).
+2. Mande `{ "name": "A", "email": "a@ifrs.edu.br", "password": "senha1234" }`: o Zod deixa o nome curto passar, quem barra é o **domínio**. Compare as duas respostas de 400.
 3. Mande `"verified": true` no cadastro: o campo é descartado e o usuário continua não verificado.
 4. Pare a API e rode `EMAIL_STRATEGY=sms npm run dev`: a aplicação se recusa a subir.
 5. Cadastre três usuários, verifique um e chame `GET /users?verified=false&pageSize=1&page=2`. Depois mande `?page=0&pageSize=999`: o Zod devolve os dois erros.
-6. `git diff --no-index ../../Aula08/cadastro/src/domain src/domain`: **nenhuma diferença**, nem com Zod nem com CQRS.
+6. O domínio não importa Zod. A senha entrou no Trabalho IV como hash: o texto puro não fica na entidade nem nas respostas.
+
+## Trabalho IV — login em duas etapas
+
+O cadastro continua igual até a conta ser verificada. A partir daí o login pede e-mail e senha, manda um código de 6 dígitos e só então cria uma sessão. A senha mínima tem 8 caracteres: mais curta que isso, o custo do bcrypt não compra resistência nenhuma. O teto de 72 é formato, porque o bcrypt descarta o que passa desse tamanho. O que se guarda é só o hash, atrás da porta `PasswordHasher`.
+
+Para ver a corrida do `GETDEL` com o Redis no ar: `npx tsx scripts/race-2fa.ts`. Os testes de `npm test` usam adaptador em memória e relógio falso, então não precisam do container.
+
+### Discussão
+
+1. O código de verificação mora no Redis, e não numa coluna do usuário, porque ele não é um atributo da conta: nasce para durar 60 segundos e depois não serve para nada. O TTL apaga a chave sozinho, mesmo se o processo cair no meio; uma coluna exigiria um job varrendo linhas vencidas e deixaria o segredo junto do cadastro permanente. O volume também é outro: cada tentativa de login grava e joga fora, e o Redis aguenta esse entra-e-sai sem inchá-lo no banco.
+
+2. `GET` seguido de `DEL` são duas idas ao Redis. Duas verificações do mesmo código podem as duas ler o valor antes de qualquer uma apagar, e as duas ganhariam um token. `GETDEL` lê e apaga numa operação só: uma requisição recebe o código, a outra recebe vazio. É o mesmo raciocínio do lock da Aula 10, em que comparar e liberar não pode ser dois comandos separados.
+
+3. A segunda etapa recebe `challengeId` para não precisar devolver o e-mail de quem acabou de passar na senha, e para amarrar o código a um desafio opaco em vez de à identidade da caixa postal. A primeira etapa responde `E-mail ou senha inválidos` tanto para conta inexistente quanto para senha errada (e também para conta ainda não verificada). Se a mensagem mudasse, um atacante descobriria quais e-mails estão cadastrados — o *user enumeration* da Aula 05. Quando o e-mail não existe, o hash ainda é conferido contra um hash fictício, para o tempo da resposta não entregar a mesma informação.
+
+4. Se o Redis cair, o login falha fechado: ninguém entra. O segundo fator deixa de existir sem o desafio, e abrir a porta nesse caso anula o 2FA. No exercício 2 da Aula 10 o cache podia ir direto ao banco porque uma listagem de produtos velha ou fresca não é uma decisão de autorização; o lock, aquele sim, já derrubava o pedido. Aqui o desafio está do lado do lock, não do cache.
+
+5. "O código tem 6 dígitos" é formato: o Zod, na borda, recusa letras e tamanhos errados, e o caso de uso só compara o valor que já chegou bem formado. "Expira em 60 segundos" não é cara de JSON; é regra do fluxo, com o prazo vindo do `.env`, o relógio numa porta (`Clock`) e o sumiço da chave no `SET EX`. "No máximo 5 tentativas" também é regra de negócio: o command conta os erros e, na sexta, invalida o desafio e responde 429. Os números moram na configuração; a decisão de bloquear mora no caso de uso.
+
+6. O armazenamento do desafio é uma porta. O caso de uso decide gravar, contar e consumir o código — do mesmo jeito que o pedido da Aula 10 decide pegar o lock. O cache daquela aula não era porta porque era um decorator transparente em cima de uma query que já existia: a listagem não sabia que havia Redis. Sem uma porta, o login não seria testável sem Redis e o núcleo importaria o cliente. Por isso existem `TwoFactorChallengeStore` em memória (testes, relógio falso) e o adaptador Redis (`GETDEL` e `INCR`), ligados só no `src/index.ts`.
+
+### Fluxo
+
+```mermaid
+sequenceDiagram
+  participant Cliente
+  participant Http as AdaptadorHTTP
+  participant Login as RequestLogin
+  participant Verificar as VerifyLoginCode
+  participant Desafio as TwoFactorChallengeStore
+  participant Email as EmailSender
+  participant Sessao as SessionStore
+  participant Me as GetCurrentUser
+
+  Cliente->>Http: POST /auth/login
+  Http->>Login: email e senha ja validados pelo Zod
+  Login->>Login: confere hash e conta verificada
+  Login->>Desafio: save com TTL de 60s
+  Login->>Email: sendLoginCode
+  Login-->>Cliente: challengeId e expiresIn
+  Cliente->>Http: POST /auth/2fa/verify
+  Http->>Verificar: challengeId e code
+  Verificar->>Desafio: consumo atomico
+  Verificar->>Sessao: session token por 30 min
+  Verificar-->>Cliente: token e expiresIn
+  Cliente->>Http: GET /me Bearer
+  Http->>Me: token
+  Me-->>Cliente: name e email
+```
 
 ## Exercícios
 

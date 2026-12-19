@@ -32,12 +32,25 @@ export class NodemailerEmailSender implements EmailSender {
   }
 
   async sendVerificationCode(to: { name: string; email: string }, code: string): Promise<void> {
+    await this.send(to, 'Seu código de verificação', 'código de verificação', code);
+  }
+
+  async sendLoginCode(to: { name: string; email: string }, code: string): Promise<void> {
+    await this.send(to, 'Seu código de login', 'código de login', code);
+  }
+
+  private async send(
+    to: { name: string; email: string },
+    subject: string,
+    label: string,
+    code: string,
+  ): Promise<void> {
     const info = await this.transporter.sendMail({
       from: this.config.from,
       to: `"${to.name}" <${to.email}>`,
-      subject: 'Seu código de verificação',
-      text: `Olá, ${to.name}! Seu código de verificação é: ${code}`,
-      html: `<p>Olá, ${to.name}!</p><p>Seu código de verificação é: <strong>${code}</strong></p>`,
+      subject,
+      text: `Olá, ${to.name}! Seu ${label} é: ${code}`,
+      html: `<p>Olá, ${to.name}!</p><p>Seu ${label} é: <strong>${code}</strong></p>`,
     });
 
     // Com o Ethereal (smtp.ethereal.email) o e-mail não é entregue de
